@@ -97,7 +97,8 @@ TallyCounter/
 | Quit | Right-click tray → **Exit** |
 ## How Instance Counting Works
 
-The monitor counts **top-level process instances** — processes whose parent is not the same executable. This means:
+The monitor matches processes by executable filename, not full path, so copies installed under different users' directories can be counted together. It counts **top-level process instances** — processes whose parent is not the same executable. This means:
 
 - **Chrome / Electron apps**: only the main browser process is counted; renderer, GPU, and extension helper subprocesses are excluded
 - **python.exe / tally.exe**: every independently launched instance is counted correctly
+- **Same-named executables**: unrelated apps using the same executable filename may also be counted

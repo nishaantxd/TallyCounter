@@ -4,119 +4,20 @@ from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                               QPushButton, QCalendarWidget, QFileDialog,
                               QMessageBox, QFrame, QTableWidget,
                               QTableWidgetItem, QHeaderView, QWidget,
-                              QSizePolicy, QAbstractItemView)
+                              QSizePolicy, QAbstractItemView, QRadioButton,
+                              QButtonGroup)
 from PyQt6.QtCore import Qt, QDate
 from PyQt6.QtGui import QTextCharFormat, QColor, QFont, QBrush
+from theme import get_theme_styles
 
-DIALOG_STYLE = """
-    QDialog, QWidget {
-        background-color: #1a1a1a;
-        color: #e0e0e0;
-        font-family: 'Segoe UI', Arial, sans-serif;
-    }
-    QLabel { background: transparent; }
-    QCalendarWidget QAbstractItemView {
-        background-color: #252525;
-        color: #e0e0e0;
-        selection-background-color: #2d4a35;
-        selection-color: #4ade80;
-        border: none;
-    }
-    QCalendarWidget QWidget#qt_calendar_navigationbar {
-        background-color: #1e1e1e;
-        padding: 4px;
-    }
-    QCalendarWidget QToolButton {
-        color: #e0e0e0;
-        background-color: transparent;
-        font-size: 13px;
-        font-weight: bold;
-        padding: 4px 8px;
-    }
-    QCalendarWidget QToolButton:hover {
-        background-color: #2a2a2a;
-        border-radius: 4px;
-    }
-    QCalendarWidget QSpinBox {
-        background-color: #252525;
-        color: #e0e0e0;
-        border: 1px solid #444;
-    }
-    QCalendarWidget QAbstractItemView:disabled { color: #555; }
-    QTableWidget {
-        background-color: #1e1e1e;
-        gridline-color: #2a2a2a;
-        border: none;
-        border-radius: 6px;
-        outline: none;
-    }
-    QTableWidget::item {
-        padding: 4px 8px;
-        border: none;
-    }
-    QTableWidget::item:selected {
-        background-color: #1e1e1e;
-        color: #e0e0e0;
-    }
-    QHeaderView::section {
-        background-color: #252525;
-        color: #888;
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 1px;
-        padding: 5px 8px;
-        border: none;
-        border-bottom: 1px solid #333;
-    }
-    QPushButton {
-        background-color: #2d2d2d;
-        color: #e0e0e0;
-        border: 1px solid #444;
-        border-radius: 6px;
-        padding: 6px 16px;
-        font-size: 12px;
-    }
-    QPushButton:hover { background-color: #3a3a3a; border: 1px solid #666; }
-    QPushButton:pressed { background-color: #222; }
-    QPushButton#quickBtn {
-        padding: 4px 12px;
-        font-size: 11px;
-    }
-    QPushButton#exportBtn {
-        background-color: #1a3a24;
-        border: 1px solid #4ade80;
-        color: #4ade80;
-        font-weight: bold;
-        padding: 7px 22px;
-    }
-    QPushButton#exportBtn:hover { background-color: #22502e; }
-    QPushButton#exportBtn:disabled {
-        background-color: #1a1a1a;
-        border-color: #333;
-        color: #555;
-    }
-    QFrame#sep { color: #333; }
-    QLabel#section { color: #888; font-size: 11px; font-weight: 600; letter-spacing: 1px; }
-    QLabel#info { color: #aaa; font-size: 12px; }
-    QScrollBar:vertical {
-        background: #1a1a1a;
-        width: 8px;
-        border-radius: 4px;
-    }
-    QScrollBar::handle:vertical {
-        background: #444;
-        border-radius: 4px;
-        min-height: 20px;
-    }
-"""
-
+# Modern light mode colors from palette
 RANGE_FMT = QTextCharFormat()
-RANGE_FMT.setBackground(QColor("#1a3a24"))
-RANGE_FMT.setForeground(QColor("#4ade80"))
+RANGE_FMT.setBackground(QColor("#ffd699"))  # Orange/gold background
+RANGE_FMT.setForeground(QColor("#2d2d2d"))  # Dark charcoal text (readable)
 
 ENDPOINT_FMT = QTextCharFormat()
-ENDPOINT_FMT.setBackground(QColor("#4ade80"))
-ENDPOINT_FMT.setForeground(QColor("#111"))
+ENDPOINT_FMT.setBackground(QColor("#ffb84d"))  # Darker orange
+ENDPOINT_FMT.setForeground(QColor("#fff"))    # White text
 ENDPOINT_FMT.setFontWeight(QFont.Weight.Bold)
 
 CLEAR_FMT = QTextCharFormat()
@@ -130,18 +31,25 @@ def _sep(parent=None):
 
 
 class ExportDialog(QDialog):
-    def __init__(self, db, parent=None):
+    def __init__(self, db, parent=None, theme="light"):
         super().__init__(parent)
         self.db = db
+        self.theme = theme
+        self.styles = get_theme_styles(theme)
         self.start_date = None   # QDate
         self.end_date = None     # QDate
         self._picking = "start"  # "start" | "end"
         self._all_rows = []      # cached db rows for current selection
+        self.export_type = "summary"  # or "detailed"
+        
+        # Set range/endpoint formats (light mode only)
+        self.range_fmt = RANGE_FMT
+        self.endpoint_fmt = ENDPOINT_FMT
 
         self.setWindowTitle("Export Data")
         self.setMinimumWidth(520)
         self.setMinimumHeight(680)
-        self.setStyleSheet(DIALOG_STYLE)
+        self.setStyleSheet(self.styles["export_dialog"])
         self._init_ui()
 
     # ── UI setup ───────────────────────────────────────────────────────────────
@@ -157,6 +65,45 @@ class ExportDialog(QDialog):
         root.addWidget(pl)
 
         preset_row = QHBoxLayout()
+        preset_row.setSpacing(6)
+        for label, fn in [
+            ("This Month",   self._preset_this_month),
+            ("Last Month",   self._preset_last_month),
+            ("Last 7 Days",  self._preset_last_7),
+            ("Last 30 Days", self._preset_last_30),
+            ("All Time",     self._preset_all_time),
+        ]:
+            b = QPushButton(label)
+            b.setObjectName("quickBtn")
+            b.clicked.connect(fn)
+            preset_row.addWidget(b)
+        preset_row.addStretch()
+        root.addLayout(preset_row)
+
+        root.addWidget(_sep())
+
+        # --- Export Type Selection ---
+        type_lbl = QLabel("EXPORT TYPE")
+        type_lbl.setObjectName("section")
+        root.addWidget(type_lbl)
+
+        type_row = QHBoxLayout()
+        rb_summary = QRadioButton("Daily Summary")
+        rb_summary.setChecked(True)
+        rb_summary.toggled.connect(lambda: self._set_export_type("summary"))
+        rb_detail = QRadioButton("Detailed Log (all samples)")
+        rb_detail.toggled.connect(lambda: self._set_export_type("detailed"))
+        type_row.addWidget(rb_summary)
+        type_row.addWidget(rb_detail)
+        type_row.addStretch()
+        root.addLayout(type_row)
+
+        root.addWidget(_sep())
+
+        # --- Calendar + instruction ---
+        cal_lbl = QLabel("DATE RANGE")
+        cal_lbl.setObjectName("section")
+        root.addWidget(cal_lbl)
         preset_row.setSpacing(6)
         for label, fn in [
             ("This Month",   self._preset_this_month),
@@ -274,12 +221,12 @@ class ExportDialog(QDialog):
             d = self.start_date
             while d <= self.end_date:
                 if d == self.start_date or d == self.end_date:
-                    self.calendar.setDateTextFormat(d, ENDPOINT_FMT)
+                    self.calendar.setDateTextFormat(d, self.endpoint_fmt)
                 else:
-                    self.calendar.setDateTextFormat(d, RANGE_FMT)
+                    self.calendar.setDateTextFormat(d, self.range_fmt)
                 d = d.addDays(1)
         elif self.start_date:
-            self.calendar.setDateTextFormat(self.start_date, ENDPOINT_FMT)
+            self.calendar.setDateTextFormat(self.start_date, self.endpoint_fmt)
 
     # ── Populate data table ────────────────────────────────────────────────────
 
@@ -395,31 +342,54 @@ class ExportDialog(QDialog):
 
     # ── Export ─────────────────────────────────────────────────────────────────
 
+    def _set_export_type(self, export_type):
+        """Set the export type (summary or detailed)."""
+        self.export_type = export_type
+
     def _do_export(self):
-        if not self._all_rows:
+        if not self._all_rows and self.export_type == "summary":
+            return
+        if not self.start_date or not self.end_date:
             return
 
         exe_path = self.db.get_config("executable_path") or ""
         app_name = os.path.splitext(os.path.basename(exe_path))[0] if exe_path else "TallyCounter"
         start_str = self.start_date.toString("yyyy-MM-dd")
         end_str   = self.end_date.toString("yyyy-MM-dd")
-        suggested = f"{app_name}_{start_str}_to_{end_str}.csv"
+        
+        if self.export_type == "detailed":
+            suggested = f"{app_name}_detailed_{start_str}_to_{end_str}.csv"
+        else:
+            suggested = f"{app_name}_{start_str}_to_{end_str}.csv"
 
         save_path, _ = QFileDialog.getSaveFileName(self, "Save CSV", suggested, "CSV Files (*.csv)")
         if not save_path:
             return
 
         exe_name = os.path.basename(exe_path) if exe_path else "Unknown"
-        with open(save_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow(["Date", "Application", "Max Instances"])
-            for date_str, max_inst in self._all_rows:
-                # Prefix with ="..." so Excel treats as text, not a date
-                # (prevents auto-parsing and the #### column-width issue)
-                writer.writerow([f'="{date_str}"', exe_name, max_inst])
+        
+        if self.export_type == "detailed":
+            # Export detailed instance logs with timestamps
+            logs = self.db.get_instance_logs_for_range(start_str, end_str)
+            with open(save_path, "w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(["Date", "Time", "Application", "Instance Count"])
+                for date_str, timestamp, count in logs:
+                    # Parse timestamp to extract time
+                    time_part = timestamp.split('T')[1].split('.')[0] if 'T' in timestamp else timestamp
+                    writer.writerow([f'="{date_str}"', time_part, exe_name, count])
+            row_count = len(logs)
+        else:
+            # Export daily summary
+            with open(save_path, "w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(["Date", "Application", "Max Instances"])
+                for date_str, max_inst in self._all_rows:
+                    writer.writerow([f'="{date_str}"', exe_name, max_inst])
+            row_count = len(self._all_rows)
 
         QMessageBox.information(
             self, "Export Complete",
-            f"Exported {len(self._all_rows)} rows to:\n{save_path}"
+            f"Exported {row_count} rows to:\n{save_path}"
         )
         self.accept()

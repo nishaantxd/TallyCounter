@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
                               QListWidgetItem, QFileDialog, QMessageBox)
 from PyQt6.QtCore import pyqtSignal, Qt, QThread
 from database import Database
+from theme import get_theme_styles
 
 
 WINDOW_STYLE = """
@@ -185,18 +186,20 @@ class AppLoaderThread(QThread):
 class ConfigWindow(QWidget):
     configuration_saved = pyqtSignal(str)
 
-    def __init__(self):
+    def __init__(self, theme="light"):
         super().__init__()
         self.db = Database()
+        self.current_theme = theme
+        self.styles = get_theme_styles(theme)
         self._all_apps: list[tuple[str, str]] = []
         self._selected_exe = ""
         self.init_ui()
         self.check_initial_config()
 
     def init_ui(self):
-        self.setWindowTitle("Tally Counter â€” Configure")
+        self.setWindowTitle("Tally Counter — Configure")
         self.setMinimumSize(520, 560)
-        self.setStyleSheet(WINDOW_STYLE)
+        self.setStyleSheet(self.styles["config_window"])
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 20, 20, 20)

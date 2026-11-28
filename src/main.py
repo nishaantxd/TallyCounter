@@ -15,8 +15,12 @@ class TallyCounterApp:
         self.app.setQuitOnLastWindowClosed(False)
 
         self.db = Database()
+        # Load stored theme, default to "light"
+        self.current_theme = self.db.get_config("theme") or "light"
+        
         self.config_window = None
-        self.dashboard_window = DashboardWindow()
+        self.dashboard_window = DashboardWindow(theme=self.current_theme)
+        self.dashboard_window.theme_changed.connect(self.on_theme_changed)
         self.monitor = None
 
         # Keep a persistent reference to the tray icon
@@ -70,13 +74,17 @@ class TallyCounterApp:
 
     def show_config_window(self):
         if not self.config_window:
-            self.config_window = ConfigWindow()
+            self.config_window = ConfigWindow(theme=self.current_theme)
             self.config_window.configuration_saved.connect(self.on_configuration_saved)
         self.config_window.show()
 
     def on_configuration_saved(self, executable_path):
         self.start_monitoring(executable_path)
         self.show_dashboard()
+
+    def on_theme_changed(self, new_theme):
+        """Handle theme change from dashboard window."""
+        self.current_theme = new_theme
 
     def start_monitoring(self, executable_path):
         if self.monitor:

@@ -1,6 +1,21 @@
 import sqlite3
 import os
 import sys
+from datetime import datetime, timedelta
+
+def get_business_day_str():
+    """
+    Return the current 'business day' as YYYY-MM-DD string.
+    Days run from 4:00 AM to 3:59 AM (so late nights belong to the previous day).
+    """
+    now = datetime.now()
+    if now.hour < 4:
+        # Before 4am: count towards yesterday
+        business_date = now - timedelta(days=1)
+    else:
+        # 4am or later: count towards today
+        business_date = now
+    return business_date.strftime('%Y-%m-%d')
 
 def get_data_dir():
     # When frozen by PyInstaller, store db next to the .exe
@@ -22,6 +37,14 @@ class Database:
                 CREATE TABLE IF NOT EXISTS daily_counts (
                     date TEXT PRIMARY KEY,
                     max_instances INTEGER NOT NULL
+                )
+            """)
+            self.conn.execute("""
+                CREATE TABLE IF NOT EXISTS instance_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    date TEXT NOT NULL,
+                    timestamp DATETIME NOT NULL,
+                    instance_count INTEGER NOT NULL
                 )
             """)
             self.conn.execute("""
@@ -69,3 +92,30 @@ class Database:
             )
             return cursor.fetchall()
 
+    def log_instance_count(self, date, instance_count):
+        """Log an instance count sample with timestamp."""
+        from datetime import datetime
+        timestamp = datetime.now().isoformat()
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO instance_logs (date, timestamp, instance_count) VALUES (?, ?, ?)",
+                (date, timestamp, instance_count)
+            )
+
+    def get_instance_logs_for_range(self, start_date, end_date):
+        """Return all instance log entries for the given date range."""
+        with self.conn:
+            cursor = self.conn.execute(
+                "SELECT date, timestamp, instance_count FROM instance_logs WHERE date >= ? AND date <= ? ORDER BY timestamp",
+                (start_date, end_date)
+            )
+            return cursor.fetchall()
+
+    def get_instance_logs_for_date(self, date):
+        """Return all instance log entries for a specific date."""
+        with self.conn:
+            cursor = self.conn.execute(
+                "SELECT date, timestamp, instance_count FROM instance_logs WHERE date = ? ORDER BY timestamp",
+                (date,)
+            )
+            return cursor.fetchall()

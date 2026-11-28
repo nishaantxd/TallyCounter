@@ -4,7 +4,7 @@ import sys
 import threading
 from datetime import datetime
 from PyQt6.QtCore import QObject, QThread, pyqtSignal
-from database import Database
+from database import Database, get_business_day_str
 
 
 
@@ -31,8 +31,9 @@ class MonitorWorker(QObject):
                 count = self._count_instances()
                 if count != last_count:
                     last_count = count
-                    today_str = datetime.now().strftime('%Y-%m-%d')
+                    today_str = get_business_day_str()
                     self.db.update_daily_max(today_str, count)
+                    self.db.log_instance_count(today_str, count)
                     self.instance_count_updated.emit(count)
             except Exception as e:
                 self.error.emit(str(e))
@@ -41,14 +42,16 @@ class MonitorWorker(QObject):
             self._stop_event.wait(timeout=5)
             self._stop_event.clear()
 
-    def _same_exe(self, path_a: str, path_b: str) -> bool:
-        """Return True if two paths refer to the same file, with a name-only fallback."""
+    @staticmethod
+    def _same_exe(path_a: str, path_b: str) -> bool:
+        """Return True for the same file or matching executable names."""
+        if os.path.basename(path_a).lower() == os.path.basename(path_b).lower():
+            return True
+
         try:
             return os.path.samefile(path_a, path_b)
         except (FileNotFoundError, OSError):
-            # Fallback: compare just the filenames (handles Store/UWP apps whose
-            # actual exe path differs from what was saved in config, e.g. Notepad on Win11)
-            return os.path.basename(path_a).lower() == os.path.basename(path_b).lower()
+            return False
 
     def _count_instances(self) -> int:
         """Count the number of top-level running instances of the monitored executable."""

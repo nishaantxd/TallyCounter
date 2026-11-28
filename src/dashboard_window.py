@@ -6,56 +6,23 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
 from PyQt6.QtCore import QTimer, QDate, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QIcon
 from heatmap_widget import CalendarHeatmap
-from database import Database
+from database import Database, get_business_day_str
 from export_dialog import ExportDialog
-
-APP_STYLE = """
-    QMainWindow, QWidget {
-        background-color: #1a1a1a;
-        color: #e0e0e0;
-        font-family: 'Segoe UI', Arial, sans-serif;
-    }
-    QPushButton {
-        background-color: #2d2d2d;
-        color: #e0e0e0;
-        border: 1px solid #444;
-        border-radius: 6px;
-        padding: 6px 18px;
-        font-size: 12px;
-    }
-    QPushButton:hover {
-        background-color: #3a3a3a;
-        border: 1px solid #666;
-    }
-    QPushButton:pressed {
-        background-color: #222;
-    }
-"""
-
-STAT_CARD_STYLE = """
-    QFrame {
-        background-color: #252525;
-        border-radius: 10px;
-        border: 1px solid #333;
-    }
-"""
-
-STAT_VALUE_STYLE = "color: #4ade80; font-size: 22px; font-weight: bold;"
-STAT_LABEL_STYLE = "color: #888; font-size: 11px; font-weight: 500; letter-spacing: 1px;"
-MONTH_LABEL_STYLE = "color: #e0e0e0; font-size: 16px; font-weight: bold;"
+from theme import get_theme_styles
 
 
-def make_stat_card(title, initial_value):
+def make_stat_card(title, initial_value, styles):
+    """Create a stat card with the given styles."""
     frame = QFrame()
-    frame.setStyleSheet(STAT_CARD_STYLE)
+    frame.setStyleSheet(styles["stat_card"])
     frame.setFixedHeight(80)
     layout = QVBoxLayout(frame)
     layout.setContentsMargins(16, 10, 16, 10)
     layout.setSpacing(2)
     title_lbl = QLabel(title.upper())
-    title_lbl.setStyleSheet(STAT_LABEL_STYLE)
+    title_lbl.setStyleSheet(styles["stat_label"])
     value_lbl = QLabel(initial_value)
-    value_lbl.setStyleSheet(STAT_VALUE_STYLE)
+    value_lbl.setStyleSheet(styles["stat_value"])
     layout.addWidget(title_lbl)
     layout.addWidget(value_lbl)
     return frame, value_lbl
@@ -63,10 +30,14 @@ def make_stat_card(title, initial_value):
 
 class DashboardWindow(QMainWindow):
     refresh_requested = pyqtSignal()
+    theme_changed = pyqtSignal(str)  # Signal to notify when theme changes
 
-    def __init__(self):
+    def __init__(self, theme="light"):
         super().__init__()
         self.db = Database()
+        self.current_theme = theme
+        self.styles = get_theme_styles(theme)
+        
         # Prime CPU percent so first read is non-zero
         psutil.cpu_percent(interval=None)
         self.init_ui()
@@ -83,8 +54,8 @@ class DashboardWindow(QMainWindow):
 
     def init_ui(self):
         self.setWindowTitle('Tally Counter')
-        self.setMinimumSize(600, 520)
-        self.setStyleSheet(APP_STYLE)
+        self.setMinimumSize(900, 700)
+        self.setStyleSheet(self.styles["app"])
 
         icon_path = os.path.join(os.path.dirname(__file__), "icon.ico")
         if os.path.exists(icon_path):
@@ -100,11 +71,11 @@ class DashboardWindow(QMainWindow):
         cards_layout = QHBoxLayout()
         cards_layout.setSpacing(12)
 
-        time_card, self.current_time_label = make_stat_card("System Time", datetime.now().strftime('%H:%M:%S'))
-        count_card, self.current_count_label = make_stat_card("Running Now", "N/A")
-        max_card, self.today_max_label = make_stat_card("Today's Max", "N/A")
-        cpu_card, self.cpu_label = make_stat_card("CPU Usage", "...")
-        ram_card, self.ram_label = make_stat_card("RAM Usage", "...")
+        time_card, self.current_time_label = make_stat_card("System Time", datetime.now().strftime('%H:%M:%S'), self.styles)
+        count_card, self.current_count_label = make_stat_card("Running Now", "N/A", self.styles)
+        max_card, self.today_max_label = make_stat_card("Today's Max", "N/A", self.styles)
+        cpu_card, self.cpu_label = make_stat_card("CPU Usage", "...", self.styles)
+        ram_card, self.ram_label = make_stat_card("RAM Usage", "...", self.styles)
 
         cards_layout.addWidget(time_card)
         cards_layout.addWidget(count_card)
@@ -116,11 +87,10 @@ class DashboardWindow(QMainWindow):
         # --- Separator ---
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet("color: #333;")
+        sep.setStyleSheet("color: #333;" if self.current_theme == "dark" else "color: #ddd;")
         root.addWidget(sep)
 
         # --- Month Navigation ---
-        # Use equal-width side containers so month label stays truly centered
         nav_layout = QHBoxLayout()
         nav_layout.setContentsMargins(0, 0, 0, 0)
 
@@ -137,7 +107,7 @@ class DashboardWindow(QMainWindow):
 
         self.month_label = QLabel()
         self.month_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.month_label.setStyleSheet(MONTH_LABEL_STYLE)
+        self.month_label.setStyleSheet(self.styles["month_label"])
 
         right_widget = QWidget()
         right_widget.setFixedWidth(220)
@@ -148,6 +118,7 @@ class DashboardWindow(QMainWindow):
             "font-size: 16px; padding: 0; "
             "font-family: 'Segoe UI Symbol', 'Segoe UI';"
         )
+        
         refresh_btn = QPushButton("\u21ba")   # ↺ anticlockwise circle
         refresh_btn.setFixedSize(32, 32)
         refresh_btn.setStyleSheet(_icon_btn_style)
@@ -172,7 +143,7 @@ class DashboardWindow(QMainWindow):
         root.addLayout(nav_layout)
 
         # --- Heatmap (centered) ---
-        self.heatmap = CalendarHeatmap()
+        self.heatmap = CalendarHeatmap(theme=self.current_theme)
         root.addWidget(self.heatmap, alignment=Qt.AlignmentFlag.AlignHCenter)
         root.addStretch()
 
@@ -192,7 +163,7 @@ class DashboardWindow(QMainWindow):
 
     def update_live_counts(self, current_count):
         self.current_count_label.setText(str(current_count))
-        today_str = datetime.now().strftime('%Y-%m-%d')
+        today_str = get_business_day_str()
         max_count_today = self.db.get_counts_for_month(datetime.now().year, datetime.now().month)
         today_data = [item for item in max_count_today if item[0] == today_str]
         self.today_max_label.setText(str(today_data[0][1]) if today_data else "0")
@@ -216,7 +187,7 @@ class DashboardWindow(QMainWindow):
             return None
 
     def open_export_dialog(self):
-        dlg = ExportDialog(self.db, self)
+        dlg = ExportDialog(self.db, self, theme=self.current_theme)
         dlg.exec()
 
     def prev_month_action(self):
@@ -229,6 +200,19 @@ class DashboardWindow(QMainWindow):
         
     def update_month_label(self):
         self.month_label.setText(self.heatmap.current_date.toString("MMMM yyyy"))
+
+    def toggle_theme(self):
+        """Toggle between light and dark themes."""
+        self.current_theme = "dark" if self.current_theme == "light" else "light"
+        self.styles = get_theme_styles(self.current_theme)
+        self.db.set_config("theme", self.current_theme)
+        self.theme_changed.emit(self.current_theme)
+        # Refresh UI
+        self.setStyleSheet(self.styles["app"])
+        # Update separator color
+        if self.findChild(QFrame, "separator"):
+            sep = self.findChild(QFrame, "separator")
+            sep.setStyleSheet("color: #333;" if self.current_theme == "dark" else "color: #ddd;")
 
     def closeEvent(self, event):
         # Hide the window instead of closing it (tray app stays alive)
